@@ -589,7 +589,7 @@ def overfit_test(steps: int = 300) -> dict:
 
 
 @app.function(image=gpu_image, gpu="H100:2", volumes=VOLUMES,
-              timeout=PRETRAIN_TIMEOUT)
+              timeout=PRETRAIN_TIMEOUT, retries=3)
 def pretrain(resume: bool = True, max_steps: int = 0) -> dict:
     import torch.multiprocessing as mp
 

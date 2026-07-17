@@ -37,12 +37,16 @@ class WindowDataset:
 
 
 def iter_windows(dataset: "WindowDataset", micro_batch: int, world_size: int,
-                 rank: int, seed: int, device):
+                 rank: int, seed: int, device, skip_micro_batches: int = 0):
     """Yield LongTensor (micro_batch, seq_len) batches for one full epoch.
 
     A seeded permutation of all window indices is split evenly across ranks so
     the union of ranks covers the whole corpus exactly once (1 epoch). The
     trailing remainder that does not divide evenly is dropped.
+
+    ``skip_micro_batches`` fast-forwards past micro-batches already consumed in
+    this epoch (used on resume). Because the permutation is seeded, skipping
+    reproduces the exact same data order and continues where training stopped.
     """
     import torch
 
@@ -51,11 +55,30 @@ def iter_windows(dataset: "WindowDataset", micro_batch: int, world_size: int,
     per_rank = dataset.total_windows // world_size
     perm = perm[: per_rank * world_size].reshape(world_size, per_rank)
     my = perm[rank]
+    b = 0
     for start in range(0, per_rank - micro_batch + 1, micro_batch):
+        if b < skip_micro_batches:
+            b += 1
+            continue
+        b += 1
         idx = my[start : start + micro_batch]
         windows = np.stack([dataset.get_window(int(i)) for i in idx])
         x = torch.from_numpy(windows.astype(np.int64))
         yield x.to(device, non_blocking=True)
+
+
+def _commit_volume():
+    """Persist Volume writes mid-run so checkpoints survive preemption.
+
+    Belt-and-suspenders: Modal also commits on clean teardown, but an explicit
+    commit after each checkpoint guarantees resumability.
+    """
+    try:
+        import modal_app
+
+        modal_app.volume.commit()
+    except Exception as exc:  # pragma: no cover - only meaningful in-container
+        print(f"[warn] volume commit failed: {exc}")
 
 
 def get_lr(tokens_seen: int, warmup_tokens: int, total_tokens: int,
@@ -227,13 +250,21 @@ def train_worker(rank: int, world_size: int, resume: bool = True,
         return {"first_loss": losses[0], "last_loss": losses[-1]}
 
     # ---- Real 1-epoch training ----
-    total_tokens = config.TARGET_TOKENS  # schedule horizon (config target)
+    # Anneal the cosine schedule over exactly ONE epoch (using the real corpus
+    # size) so LR reaches min_lr at the final step -> best final perplexity.
+    per_rank = train_ds.total_windows // world_size
+    steps_per_epoch = (per_rank // T.micro_batch_size) // grad_accum
+    total_tokens = steps_per_epoch * T.global_batch_tokens
     epoch_seed = T.seed
+    if is_master:
+        print(f"steps_per_epoch={steps_per_epoch} "
+              f"epoch_tokens={total_tokens/1e9:.3f}B (LR anneals to min over 1 epoch)")
     model.train()
     optimizer.zero_grad(set_to_none=True)
+    skip = step * grad_accum  # resume: fast-forward past consumed micro-batches
     micro = 0
     for x in iter_windows(train_ds, T.micro_batch_size, world_size, rank,
-                          epoch_seed, device):
+                          epoch_seed, device, skip_micro_batches=skip):
         is_boundary = (micro + 1) % grad_accum == 0
         sync_ctx = (model.no_sync() if (world_size > 1 and not is_boundary)
                     else contextlib.nullcontext())
@@ -271,6 +302,7 @@ def train_worker(rank: int, world_size: int, resume: bool = True,
                                          "tokens_seen": tokens_seen}) + "\n")
         if is_master and step % T.ckpt_every_steps == 0:
             _save_checkpoint(ckpt_path, raw_model, optimizer, step, tokens_seen)
+            _commit_volume()
         if max_steps and step >= max_steps:
             break
 
@@ -279,6 +311,7 @@ def train_worker(rank: int, world_size: int, resume: bool = True,
                            world_size, rank)
     if is_master:
         _save_checkpoint(ckpt_path, raw_model, optimizer, step, tokens_seen)
+        _commit_volume()
         print(f"[final] step {step} val_loss {vloss:.4f} val_ppl {vppl:.2f}")
     if world_size > 1:
         torch.distributed.destroy_process_group()
