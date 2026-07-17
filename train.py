@@ -85,3 +85,43 @@ def configure_optimizer(model, weight_decay: float, lr: float, betas):
         {"params": no_decay, "weight_decay": 0.0},
     ]
     return torch.optim.AdamW(groups, lr=lr, betas=tuple(betas))
+
+
+def build_model():
+    """Instantiate LlamaForCausalLM from config.MODEL (125.8M params)."""
+    from transformers import LlamaConfig, LlamaForCausalLM
+
+    import config
+
+    llama_cfg = LlamaConfig(**config.MODEL.to_llama_kwargs())
+    return LlamaForCausalLM(llama_cfg)
+
+
+def evaluate(model, val_dataset, micro_batch, device, world_size, rank,
+             max_batches=None):
+    """Return (mean_cross_entropy, perplexity) over val windows.
+
+    Batches are equal-sized (micro_batch x seq_len), so a simple mean of
+    per-batch losses is the token-weighted mean. Reductions are summed across
+    ranks so every rank returns the same global number.
+    """
+    import torch
+
+    model.eval()
+    loss_sum = torch.zeros(1, device=device)
+    n_batches = torch.zeros(1, device=device)
+    with torch.no_grad():
+        for i, x in enumerate(iter_windows(val_dataset, micro_batch, world_size,
+                                           rank, seed=0, device=device)):
+            if max_batches is not None and i >= max_batches:
+                break
+            with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                out = model(input_ids=x, labels=x)
+            loss_sum += out.loss.float()
+            n_batches += 1
+    if world_size > 1:
+        torch.distributed.all_reduce(loss_sum)
+        torch.distributed.all_reduce(n_batches)
+    model.train()
+    mean_loss = (loss_sum / torch.clamp(n_batches, min=1)).item()
+    return mean_loss, math.exp(mean_loss)
