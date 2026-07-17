@@ -56,3 +56,32 @@ def iter_windows(dataset: "WindowDataset", micro_batch: int, world_size: int,
         windows = np.stack([dataset.get_window(int(i)) for i in idx])
         x = torch.from_numpy(windows.astype(np.int64))
         yield x.to(device, non_blocking=True)
+
+
+def get_lr(tokens_seen: int, warmup_tokens: int, total_tokens: int,
+           lr: float, min_lr: float) -> float:
+    """Linear warmup over warmup_tokens, then cosine decay to min_lr."""
+    if tokens_seen < warmup_tokens:
+        return lr * tokens_seen / max(1, warmup_tokens)
+    if tokens_seen >= total_tokens:
+        return min_lr
+    ratio = (tokens_seen - warmup_tokens) / max(1, total_tokens - warmup_tokens)
+    coeff = 0.5 * (1.0 + math.cos(math.pi * ratio))
+    return min_lr + coeff * (lr - min_lr)
+
+
+def configure_optimizer(model, weight_decay: float, lr: float, betas):
+    """AdamW with weight decay only on >=2D params (matmuls/embeddings' weight
+    matrices), never on norms/biases (nanoGPT convention)."""
+    import torch
+
+    decay, no_decay = [], []
+    for _, p in model.named_parameters():
+        if not p.requires_grad:
+            continue
+        (decay if p.dim() >= 2 else no_decay).append(p)
+    groups = [
+        {"params": decay, "weight_decay": weight_decay},
+        {"params": no_decay, "weight_decay": 0.0},
+    ]
+    return torch.optim.AdamW(groups, lr=lr, betas=tuple(betas))
