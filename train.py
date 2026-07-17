@@ -256,7 +256,9 @@ def train_worker(rank: int, world_size: int, resume: bool = True,
         tokens_seen += T.global_batch_tokens
 
         if is_master and step % T.log_every_steps == 0:
-            print(f"step {step} loss {out.loss.item()*grad_accum:.4f} "
+            # out.loss is the (un-divided) loss of the last micro-batch; the
+            # /grad_accum only scales the tensor used for backward().
+            print(f"step {step} loss {out.loss.item():.4f} "
                   f"lr {lr_now:.2e} tok {tokens_seen/1e6:.0f}M")
         if step % T.eval_every_steps == 0:
             vloss, vppl = evaluate(model, val_ds, T.micro_batch_size, device,
