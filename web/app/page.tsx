@@ -24,7 +24,7 @@ export default function Home() {
           <p className="tagline">
             A 125M-parameter Llama language model trained from zero on ~2 billion tokens of US
             case-law, SEC filings, and educational web text — reaching a validation perplexity of{" "}
-            <strong>10.67</strong> in a single epoch for about <strong>$8</strong>.
+            <strong>10.67</strong> in a single epoch.
           </p>
           <div className="hero-links">
             <a className="btn primary" href="#playground">
@@ -251,34 +251,34 @@ function PplChart() {
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Validation perplexity vs tokens">
       <defs>
         <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.35" />
-          <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0" />
+          <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
         </linearGradient>
       </defs>
       {yTicks.map((t) => (
         <g key={t}>
-          <line x1={pad.l} x2={W - pad.r} y1={yScale(t)} y2={yScale(t)} stroke="#262b40" strokeWidth={1} />
-          <text x={pad.l - 8} y={yScale(t) + 4} fill="#6b7192" fontSize={11} textAnchor="end">
+          <line x1={pad.l} x2={W - pad.r} y1={yScale(t)} y2={yScale(t)} stroke="#e2e8f0" strokeWidth={1} />
+          <text x={pad.l - 8} y={yScale(t) + 4} fill="#8497b3" fontSize={11} textAnchor="end">
             {t}
           </text>
         </g>
       ))}
       {xTicks.map((t) => (
-        <text key={t} x={xScale(t)} y={H - pad.b + 20} fill="#6b7192" fontSize={11} textAnchor="middle">
+        <text key={t} x={xScale(t)} y={H - pad.b + 20} fill="#8497b3" fontSize={11} textAnchor="middle">
           {t.toFixed(1)}B
         </text>
       ))}
       <path d={area} fill="url(#fill)" />
-      <path d={line} fill="none" stroke="#a78bfa" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={line} fill="none" stroke="#2563eb" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
       {pts.map((p) => (
         <g key={p.step}>
-          <circle cx={xScale(p.tokens)} cy={yScale(p.ppl)} r={4.5} fill="#0a0b12" stroke="#a78bfa" strokeWidth={2.5} />
-          <text x={xScale(p.tokens)} y={yScale(p.ppl) - 12} fill="#e7e9f2" fontSize={11.5} textAnchor="middle" fontWeight={700}>
+          <circle cx={xScale(p.tokens)} cy={yScale(p.ppl)} r={4.5} fill="#ffffff" stroke="#2563eb" strokeWidth={2.5} />
+          <text x={xScale(p.tokens)} y={yScale(p.ppl) - 12} fill="#0f1e33" fontSize={11.5} textAnchor="middle" fontWeight={700}>
             {p.ppl.toFixed(1)}
           </text>
         </g>
       ))}
-      <text x={pad.l} y={H - 4} fill="#6b7192" fontSize={11}>
+      <text x={pad.l} y={H - 4} fill="#8497b3" fontSize={11}>
         tokens seen →
       </text>
     </svg>

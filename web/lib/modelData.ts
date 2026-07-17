@@ -8,7 +8,7 @@ export const HERO_STATS = [
   { label: "Parameters", value: "125.8M", sub: "125,847,552" },
   { label: "Val perplexity", value: "10.67", sub: "val loss 2.367" },
   { label: "Training tokens", value: "1.97B", sub: "1 epoch" },
-  { label: "Total cost", value: "~$8", sub: "data + 2×H100" },
+  { label: "Context length", value: "1,024", sub: "tokens" },
 ];
 
 export const ARCHITECTURE = [
@@ -27,9 +27,9 @@ export const ARCHITECTURE = [
 ];
 
 export const DATA_MIX = [
-  { name: "case-law", desc: "US court opinions (HFforLegal/case-law)", tokens: 714.6, pct: 36, color: "#8b5cf6" },
-  { name: "sec", desc: "SEC filings, 10-K etc. (PleIAs/SEC)", tokens: 789.7, pct: 40, color: "#6366f1" },
-  { name: "fineweb-edu", desc: "Educational web text (HuggingFaceFW/fineweb-edu)", tokens: 463.8, pct: 24, color: "#38bdf8" },
+  { name: "case-law", desc: "US court opinions (HFforLegal/case-law)", tokens: 714.6, pct: 36, color: "#1d4ed8" },
+  { name: "sec", desc: "SEC filings, 10-K etc. (PleIAs/SEC)", tokens: 789.7, pct: 40, color: "#3b82f6" },
+  { name: "fineweb-edu", desc: "Educational web text (HuggingFaceFW/fineweb-edu)", tokens: 463.8, pct: 24, color: "#0ea5e9" },
 ];
 
 export const PIPELINE = [
