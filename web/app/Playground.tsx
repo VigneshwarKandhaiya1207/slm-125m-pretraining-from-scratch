@@ -20,7 +20,11 @@ export default function Playground() {
     if (genRef.current) return genRef.current;
     setStatus("loading");
     setProgress(0);
-    const { pipeline } = await import("@huggingface/transformers");
+    // Load transformers.js straight from the CDN at runtime (webpackIgnore keeps
+    // the bundler from touching onnxruntime-web) — the simple path that avoids
+    // all the Next.js/webpack build friction.
+    const cdn = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3";
+    const { pipeline } = await import(/* webpackIgnore: true */ cdn);
     const dev =
       typeof navigator !== "undefined" && (navigator as any).gpu ? "webgpu" : "wasm";
     setDevice(dev);
