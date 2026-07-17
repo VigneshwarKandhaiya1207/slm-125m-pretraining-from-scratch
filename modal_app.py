@@ -833,3 +833,81 @@ def export_onnx() -> dict:
 @app.local_entrypoint()
 def onnx_export():
     export_onnx.remote()
+
+
+# ---- Phase 6d: Modal web inference endpoint (for the static demo site) ----
+infer_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .pip_install(
+        "torch==2.5.1",
+        "transformers==4.46.3",
+        "fastapi[standard]==0.115.6",
+    )
+    .add_local_python_source("config")
+)
+
+
+@app.function(image=infer_image, volumes=VOLUMES, timeout=60 * 10,
+              scaledown_window=300)
+@modal.asgi_app()
+def web():
+    """FastAPI /generate endpoint. Loads the model once per container (CPU),
+    scales to zero when idle. CORS-open so the static site can call it."""
+    import os
+
+    import torch
+    from fastapi import FastAPI
+    from fastapi.middleware.cors import CORSMiddleware
+    from pydantic import BaseModel
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    tok = AutoTokenizer.from_pretrained(config.BASE_CKPT_DIR)
+    model = AutoModelForCausalLM.from_pretrained(
+        config.BASE_CKPT_DIR, torch_dtype=torch.float32)
+    model.eval()
+    torch.set_num_threads(max(1, os.cpu_count() or 2))
+    pad_id = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
+
+    fapp = FastAPI(title="legal-slm-125m inference")
+    fapp.add_middleware(CORSMiddleware, allow_origins=["*"],
+                        allow_methods=["*"], allow_headers=["*"])
+
+    class Req(BaseModel):
+        prompt: str
+        max_new_tokens: int = 80
+        min_new_tokens: int = 40
+        temperature: float = 0.7
+        top_p: float = 0.95
+        top_k: int = 50
+        repetition_penalty: float = 1.3
+
+    @fapp.get("/")
+    def health():
+        return {"ok": True, "model": config.HF_REPO}
+
+    @fapp.post("/generate")
+    def generate(req: Req):
+        prompt = (req.prompt or "").strip()
+        if not prompt:
+            return {"error": "empty prompt"}
+        max_new = min(max(int(req.max_new_tokens), 1), 256)
+        min_new = min(max(int(req.min_new_tokens), 0), max_new)
+        do_sample = req.temperature and req.temperature > 0.01
+        ids = tok(prompt, return_tensors="pt").input_ids
+        with torch.no_grad():
+            out = model.generate(
+                ids,
+                max_new_tokens=max_new,
+                min_new_tokens=min_new,
+                do_sample=bool(do_sample),
+                temperature=max(float(req.temperature), 0.01),
+                top_p=float(req.top_p),
+                top_k=int(req.top_k),
+                repetition_penalty=float(req.repetition_penalty),
+                pad_token_id=pad_id,
+            )
+        full = tok.decode(out[0], skip_special_tokens=True)
+        completion = full[len(prompt):] if full.startswith(prompt) else full
+        return {"prompt": prompt, "completion": completion, "full": full}
+
+    return fapp
