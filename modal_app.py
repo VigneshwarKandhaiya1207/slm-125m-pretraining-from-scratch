@@ -759,3 +759,77 @@ def push_to_hub(private: bool = True) -> dict:
 @app.local_entrypoint()
 def push(private: bool = True):
     push_to_hub.remote(private)
+
+
+# ---- Phase 6c: export ONNX (int8) for in-browser transformers.js inference ----
+onnx_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .pip_install(
+        "torch==2.5.1",
+        "transformers==4.46.3",
+        "optimum[exporters]==1.23.3",
+        "onnx==1.17.0",
+        "onnxruntime==1.19.2",
+        "huggingface_hub==0.34.4",
+    )
+    .add_local_python_source("config")
+)
+
+
+@app.function(image=onnx_image, timeout=60 * 40,
+              secrets=[modal.Secret.from_name(config.HF_SECRET_NAME)])
+def export_onnx() -> dict:
+    """Export the model to ONNX + int8, laid out for transformers.js, and push
+    it (onnx/ subfolder) to the HF repo so the browser can run inference."""
+    import glob
+    import os
+    import shutil
+
+    from optimum.exporters.onnx import main_export
+    from onnxruntime.quantization import QuantType, quantize_dynamic
+    from huggingface_hub import HfApi
+
+    token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_TOKEN")
+    out = "/tmp/onnx_export"
+    if os.path.exists(out):
+        shutil.rmtree(out)
+
+    # Export a merged decoder with KV-cache support for text generation.
+    main_export(config.HF_REPO, output=out, task="text-generation-with-past")
+
+    # Normalize the main graph filename to model.onnx (transformers.js expects it).
+    onnx_files = [f for f in os.listdir(out) if f.endswith(".onnx")]
+    print("exported onnx files:", onnx_files)
+    if "model.onnx" not in onnx_files:
+        for cand in ("decoder_model_merged.onnx", "decoder_model.onnx"):
+            if cand in onnx_files:
+                shutil.move(os.path.join(out, cand), os.path.join(out, "model.onnx"))
+                data = cand + "_data"
+                if os.path.exists(os.path.join(out, data)):
+                    shutil.move(os.path.join(out, data),
+                                os.path.join(out, "model.onnx_data"))
+                break
+
+    # int8 dynamic quantization -> model_quantized.onnx (transformers.js dtype "q8").
+    quantize_dynamic(os.path.join(out, "model.onnx"),
+                     os.path.join(out, "model_quantized.onnx"),
+                     weight_type=QuantType.QInt8)
+
+    # transformers.js layout: all *.onnx (+ external data) live under onnx/.
+    onnx_dir = os.path.join(out, "onnx")
+    os.makedirs(onnx_dir, exist_ok=True)
+    for f in glob.glob(os.path.join(out, "*.onnx")) + glob.glob(os.path.join(out, "*.onnx_data")):
+        shutil.move(f, os.path.join(onnx_dir, os.path.basename(f)))
+
+    print("onnx/ contents:", os.listdir(onnx_dir))
+    api = HfApi(token=token)
+    api.upload_folder(
+        folder_path=out, repo_id=config.HF_REPO, repo_type="model",
+        commit_message="Add ONNX (int8) weights for transformers.js in-browser inference")
+    print(f"pushed ONNX -> https://huggingface.co/{config.HF_REPO}")
+    return {"repo": config.HF_REPO, "onnx": os.listdir(onnx_dir)}
+
+
+@app.local_entrypoint()
+def onnx_export():
+    export_onnx.remote()
