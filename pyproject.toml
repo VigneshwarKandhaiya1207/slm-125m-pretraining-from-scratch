@@ -1,0 +1,19 @@
+[project]
+name = "vignesh-slm-pretrain"
+version = "0.1.0"
+description = "125M legal/financial SLM: data pipeline + pretraining"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "modal>=1.5.2",
+    "pip>=26.1.2",
+    "numpy>=2.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
