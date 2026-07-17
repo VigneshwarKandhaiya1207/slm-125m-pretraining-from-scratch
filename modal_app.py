@@ -558,3 +558,101 @@ def main(n_per_source: int = 10):
 @app.local_entrypoint()
 def measure(n_per_source: int = 2000):
     measure_sources.remote(n_per_source)
+
+
+# ---- Phase 5/6: GPU pretraining (NEW) ----
+gpu_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .pip_install(
+        "torch==2.5.1",
+        "transformers==4.46.3",
+        "numpy==2.1.3",
+    )
+    .add_local_python_source("config", "cleaning", "dedup", "train")
+)
+
+PRETRAIN_TIMEOUT = 60 * 90
+
+
+@app.function(image=gpu_image, gpu="H100:1", volumes=VOLUMES, timeout=60 * 20)
+def overfit_test(steps: int = 100) -> dict:
+    """Gate before the paid run: loss on a single fixed batch must collapse."""
+    import train
+
+    result = train.train_worker(0, 1, resume=False, max_steps=steps, overfit=True)
+    print(f"[overfit] first={result['first_loss']:.4f} last={result['last_loss']:.4f}")
+    assert result["last_loss"] < 0.5, (
+        f"overfit failed: last loss {result['last_loss']:.4f} >= 0.5 "
+        "-> training loop is wired incorrectly")
+    print("OVERFIT GATE PASSED")
+    return result
+
+
+@app.function(image=gpu_image, gpu="H100:2", volumes=VOLUMES,
+              timeout=PRETRAIN_TIMEOUT)
+def pretrain(resume: bool = True, max_steps: int = 0) -> dict:
+    import torch.multiprocessing as mp
+
+    import train  # module (not the local entrypoint below)
+
+    world_size = 2
+    mp.spawn(train.train_worker,
+             args=(world_size, resume, max_steps, False),
+             nprocs=world_size, join=True)
+    volume.commit()
+    return {"status": "done"}
+
+
+@app.function(image=gpu_image, gpu="H100:1", volumes=VOLUMES, timeout=60 * 20)
+def final_eval() -> dict:
+    """Full val-set perplexity from the saved checkpoint + sample generations."""
+    import torch
+    from transformers import AutoTokenizer
+
+    import train
+
+    device = "cuda:0"
+    model = train.build_model().to(device)
+    ckpt = torch.load(config.RESUME_CKPT_PATH, map_location="cpu")
+    model.load_state_dict(ckpt["model"])
+    val_ds = train.WindowDataset(config.VAL_TOKENS_DIR, config.SEQ_LEN)
+    vloss, vppl = train.evaluate(model, val_ds, config.TRAIN.micro_batch_size,
+                                 device, 1, 0)
+    print(f"[final_eval] full val_loss={vloss:.4f} val_ppl={vppl:.2f} "
+          f"(step {ckpt['step']}, {ckpt['tokens_seen']/1e9:.2f}B tokens)")
+
+    tok = AutoTokenizer.from_pretrained(config.TOKENIZER_DIR)
+    model.eval()
+    prompts = [
+        "The plaintiff shall bear the burden of",
+        "Pursuant to the terms of this Agreement, the Company",
+        "The Securities and Exchange Commission requires that",
+    ]
+    for p in prompts:
+        ids = tok(p, return_tensors="pt").input_ids.to(device)
+        with torch.no_grad():
+            out = model.generate(ids, max_new_tokens=40, do_sample=False)
+        print(f"\nPROMPT: {p}\n-> {tok.decode(out[0], skip_special_tokens=True)}")
+
+    # Export final model + tokenizer for reuse.
+    import os
+    os.makedirs(config.BASE_CKPT_DIR, exist_ok=True)
+    model.save_pretrained(config.BASE_CKPT_DIR)
+    tok.save_pretrained(config.BASE_CKPT_DIR)
+    volume.commit()
+    return {"val_loss": vloss, "val_ppl": vppl, "step": int(ckpt["step"])}
+
+
+@app.local_entrypoint()
+def overfit(steps: int = 100):
+    overfit_test.remote(steps)
+
+
+@app.local_entrypoint()
+def run_train(resume: bool = True, max_steps: int = 0):
+    pretrain.remote(resume, max_steps)
+
+
+@app.local_entrypoint()
+def evaluate():
+    final_eval.remote()
