@@ -1,0 +1,122 @@
+{
+  "seq_len": 1024,
+  "dtype": "uint16",
+  "train_windows": 1922030,
+  "val_windows": 19420,
+  "train_tokens": 1968158720,
+  "val_tokens": 19886080,
+  "shards": [
+    {
+      "source": "case-law",
+      "shard": 0,
+      "train_windows": 174407,
+      "val_windows": 1762,
+      "train_tokens": 178592768,
+      "val_tokens": 1804288
+    },
+    {
+      "source": "case-law",
+      "shard": 1,
+      "train_windows": 174998,
+      "val_windows": 1768,
+      "train_tokens": 179197952,
+      "val_tokens": 1810432
+    },
+    {
+      "source": "case-law",
+      "shard": 2,
+      "train_windows": 174619,
+      "val_windows": 1764,
+      "train_tokens": 178809856,
+      "val_tokens": 1806336
+    },
+    {
+      "source": "case-law",
+      "shard": 3,
+      "train_windows": 173873,
+      "val_windows": 1757,
+      "train_tokens": 178045952,
+      "val_tokens": 1799168
+    },
+    {
+      "source": "sec",
+      "shard": 0,
+      "train_windows": 128875,
+      "val_windows": 1302,
+      "train_tokens": 131968000,
+      "val_tokens": 1333248
+    },
+    {
+      "source": "sec",
+      "shard": 1,
+      "train_windows": 127736,
+      "val_windows": 1291,
+      "train_tokens": 130801664,
+      "val_tokens": 1321984
+    },
+    {
+      "source": "sec",
+      "shard": 2,
+      "train_windows": 129851,
+      "val_windows": 1312,
+      "train_tokens": 132967424,
+      "val_tokens": 1343488
+    },
+    {
+      "source": "sec",
+      "shard": 3,
+      "train_windows": 128563,
+      "val_windows": 1299,
+      "train_tokens": 131648512,
+      "val_tokens": 1330176
+    },
+    {
+      "source": "sec",
+      "shard": 4,
+      "train_windows": 128048,
+      "val_windows": 1294,
+      "train_tokens": 131121152,
+      "val_tokens": 1325056
+    },
+    {
+      "source": "sec",
+      "shard": 5,
+      "train_windows": 128074,
+      "val_windows": 1294,
+      "train_tokens": 131147776,
+      "val_tokens": 1325056
+    },
+    {
+      "source": "fineweb-edu",
+      "shard": 0,
+      "train_windows": 113833,
+      "val_windows": 1150,
+      "train_tokens": 116564992,
+      "val_tokens": 1177600
+    },
+    {
+      "source": "fineweb-edu",
+      "shard": 1,
+      "train_windows": 112440,
+      "val_windows": 1136,
+      "train_tokens": 115138560,
+      "val_tokens": 1163264
+    },
+    {
+      "source": "fineweb-edu",
+      "shard": 2,
+      "train_windows": 113660,
+      "val_windows": 1149,
+      "train_tokens": 116387840,
+      "val_tokens": 1176576
+    },
+    {
+      "source": "fineweb-edu",
+      "shard": 3,
+      "train_windows": 113053,
+      "val_windows": 1142,
+      "train_tokens": 115766272,
+      "val_tokens": 1169408
+    }
+  ]
+}
