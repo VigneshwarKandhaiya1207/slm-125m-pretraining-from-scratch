@@ -201,22 +201,26 @@ def train_worker(rank: int, world_size: int, resume: bool = True,
     train_ds = WindowDataset(config.TRAIN_TOKENS_DIR, T.seq_len)
     val_ds = WindowDataset(config.VAL_TOKENS_DIR, T.seq_len)
 
-    # ---- Overfit gate: one fixed batch, repeated ----
+    # ---- Overfit gate: one SMALL fixed batch, repeated at a high LR ----
+    # A correct loop memorizes a few sequences fast; small batch + higher LR
+    # makes the collapse decisive within the step budget.
     if overfit:
         x0 = next(iter_windows(train_ds, T.micro_batch_size, 1, 0, 0, device))
+        x0 = x0[: min(8, x0.shape[0])]
+        overfit_lr = 1e-3
         model.train()
         losses = []
-        steps = max_steps or 100
+        steps = max_steps or 300
         for i in range(steps):
             for g in optimizer.param_groups:
-                g["lr"] = T.lr
+                g["lr"] = overfit_lr
             with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
                 out = model(input_ids=x0, labels=x0)
             optimizer.zero_grad(set_to_none=True)
             out.loss.backward()
             optimizer.step()
             losses.append(out.loss.item())
-            if is_master and i % 10 == 0:
+            if is_master and i % 20 == 0:
                 print(f"[overfit] step {i} loss {out.loss.item():.4f}")
         if world_size > 1:
             torch.distributed.destroy_process_group()

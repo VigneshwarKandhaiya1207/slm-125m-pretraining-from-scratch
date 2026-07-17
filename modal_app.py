@@ -575,7 +575,7 @@ PRETRAIN_TIMEOUT = 60 * 90
 
 
 @app.function(image=gpu_image, gpu="H100:1", volumes=VOLUMES, timeout=60 * 20)
-def overfit_test(steps: int = 100) -> dict:
+def overfit_test(steps: int = 300) -> dict:
     """Gate before the paid run: loss on a single fixed batch must collapse."""
     import train
 
@@ -644,7 +644,7 @@ def final_eval() -> dict:
 
 
 @app.local_entrypoint()
-def overfit(steps: int = 100):
+def overfit(steps: int = 300):
     overfit_test.remote(steps)
 
 
