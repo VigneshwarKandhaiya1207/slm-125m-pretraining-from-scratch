@@ -1,49 +1,74 @@
 "use client";
 
-import { useState } from "react";
-import { SAMPLE_PROMPTS } from "@/lib/modelData";
+import { useRef, useState } from "react";
+import { MODEL_REPO, SAMPLE_PROMPTS } from "@/lib/modelData";
+
+type Status = "idle" | "loading" | "generating";
 
 export default function Playground() {
   const [prompt, setPrompt] = useState(SAMPLE_PROMPTS[0]);
   const [maxTokens, setMaxTokens] = useState(60);
   const [temperature, setTemperature] = useState(0.7);
-  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState<Status>("idle");
+  const [progress, setProgress] = useState(0);
+  const [device, setDevice] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ seed: string; fresh: string } | null>(null);
+  const genRef = useRef<any>(null);
+
+  async function ensurePipeline() {
+    if (genRef.current) return genRef.current;
+    setStatus("loading");
+    setProgress(0);
+    const { pipeline } = await import("@huggingface/transformers");
+    const dev =
+      typeof navigator !== "undefined" && (navigator as any).gpu ? "webgpu" : "wasm";
+    setDevice(dev);
+    const gen = await pipeline("text-generation", MODEL_REPO, {
+      dtype: "q8",
+      device: dev as any,
+      progress_callback: (p: any) => {
+        if (p?.status === "progress" && p?.total) {
+          setProgress(Math.round((p.loaded / p.total) * 100));
+        }
+      },
+    });
+    genRef.current = gen;
+    return gen;
+  }
 
   async function generate() {
-    if (!prompt.trim() || loading) return;
-    setLoading(true);
+    if (!prompt.trim() || status !== "idle") return;
     setError(null);
     setResult(null);
     try {
-      const res = await fetch("/api/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, max_new_tokens: maxTokens, temperature }),
+      const gen = await ensurePipeline();
+      setStatus("generating");
+      const out: any = await gen(prompt, {
+        max_new_tokens: maxTokens,
+        temperature,
+        do_sample: temperature > 0.01,
+        top_p: 0.95,
+        repetition_penalty: 1.3,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data?.error ?? `Request failed (${res.status}).`);
-      } else {
-        const full: string = data.generated ?? "";
-        // Split the echoed prompt from the newly generated tail for styling.
-        const fresh = full.startsWith(prompt) ? full.slice(prompt.length) : full;
-        const seed = full.startsWith(prompt) ? prompt : "";
-        setResult({ seed, fresh });
-      }
+      const full: string = out?.[0]?.generated_text ?? "";
+      const fresh = full.startsWith(prompt) ? full.slice(prompt.length) : full;
+      const seed = full.startsWith(prompt) ? prompt : "";
+      setResult({ seed, fresh });
     } catch (e: any) {
-      setError(e?.message ?? "Network error.");
+      setError(e?.message ?? "Generation failed in the browser.");
     } finally {
-      setLoading(false);
+      setStatus("idle");
     }
   }
+
+  const busy = status !== "idle";
 
   return (
     <div className="pg">
       <div className="chips">
         {SAMPLE_PROMPTS.map((p) => (
-          <button key={p} className="chip" onClick={() => setPrompt(p)}>
+          <button key={p} className="chip" onClick={() => setPrompt(p)} disabled={busy}>
             {p.length > 42 ? p.slice(0, 42) + "…" : p}
           </button>
         ))}
@@ -54,6 +79,7 @@ export default function Playground() {
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
         placeholder="Enter a legal or financial prompt…"
+        disabled={busy}
       />
 
       <div className="controls">
@@ -69,6 +95,7 @@ export default function Playground() {
             step={10}
             value={maxTokens}
             onChange={(e) => setMaxTokens(Number(e.target.value))}
+            disabled={busy}
           />
         </div>
         <div className="control">
@@ -83,11 +110,16 @@ export default function Playground() {
             step={0.05}
             value={temperature}
             onChange={(e) => setTemperature(Number(e.target.value))}
+            disabled={busy}
           />
         </div>
         <div className="rowflex">
-          <button className="gen" onClick={generate} disabled={loading}>
-            {loading ? (
+          <button className="gen" onClick={generate} disabled={busy}>
+            {status === "loading" ? (
+              <>
+                <span className="spinner" /> Loading model {progress}%
+              </>
+            ) : status === "generating" ? (
               <>
                 <span className="spinner" /> Generating…
               </>
@@ -98,10 +130,11 @@ export default function Playground() {
         </div>
       </div>
 
-      {loading && (
+      {status === "loading" && (
         <p className="hint">
-          First request may take 20–60s while HuggingFace loads the model into memory (it scales to
-          zero when idle). Later requests are fast.
+          First run downloads the ~130&nbsp;MB int8 model into your browser (cached afterward) and
+          runs on <strong>{device || "wasm"}</strong>. No server involved — inference happens on your
+          device.
         </p>
       )}
 
@@ -114,7 +147,10 @@ export default function Playground() {
             <span className="fresh">{result.fresh}</span>
           </>
         ) : (
-          <span className="hint">Output appears here. Greedy-ish decoding with repetition penalty 1.3.</span>
+          <span className="hint">
+            Output appears here. Runs fully in-browser via transformers.js (weights streamed from
+            HuggingFace). Sampling with repetition penalty 1.3.
+          </span>
         )}
       </div>
     </div>

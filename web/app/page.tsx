@@ -53,9 +53,10 @@ export default function Home() {
           <span className="eyebrow">Interactive</span>
           <h2>Try the model</h2>
           <p className="lead">
-            Runs on HuggingFace serverless inference. It&apos;s a <em>base</em> model (no instruction
-            tuning), so it continues text in legal/financial style — expect fluent domain prose, not
-            reliable facts or chat.
+            Runs <strong>entirely in your browser</strong> via transformers.js — the ONNX weights
+            stream from HuggingFace and generation happens on your device (WebGPU or WASM), no server.
+            It&apos;s a <em>base</em> model (no instruction tuning), so it continues text in
+            legal/financial style — expect fluent domain prose, not reliable facts or chat.
           </p>
           <div className="card">
             <Playground />
