@@ -7,7 +7,7 @@ from typing import Mapping
 
 # Project identity / paths (all paths are relative to the Modal Volume mount).
 PROJECT = "slm-125m"
-HF_REPO = "your-user/slm-125m-base"  # set to your own HF namespace for Phase 6
+HF_REPO = "VigneshwarKandhaiya/legal-slm-125m-base"  # set to your own HF namespace for Phase 6
 
 VOLUME_NAME = "slm-125m"
 DATA_ROOT = "/data"

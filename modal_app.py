@@ -656,3 +656,106 @@ def run_train(resume: bool = True, max_steps: int = 0):
 @app.local_entrypoint()
 def evaluate():
     final_eval.remote()
+
+
+# ---- Phase 6b: push the trained model to the HuggingFace Hub ----
+# Lightweight CPU image: uploading the already-exported base/ folder needs no
+# torch/transformers, just huggingface_hub.
+push_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .pip_install("huggingface_hub==0.34.4")
+    .add_local_python_source("config")
+)
+
+_MODEL_CARD = """---
+license: apache-2.0
+language:
+- en
+library_name: transformers
+pipeline_tag: text-generation
+tags:
+- legal
+- finance
+- llama
+- pretraining
+- small-language-model
+datasets:
+- HFforLegal/case-law
+- PleIAs/SEC
+- HuggingFaceFW/fineweb-edu
+---
+
+# legal-slm-125m-base
+
+A 125M-parameter Llama-architecture small language model pretrained **from
+scratch** on a legal/financial corpus. Base (not instruction-tuned) model.
+
+## Results
+- **Validation perplexity: 10.67** (val_loss 2.3674), 1 epoch over 1.97B tokens.
+
+## Model
+- 125,847,552 params — 12 layers / 768 hidden / 12 heads, context 1024,
+  vocab 16,384 (custom byte-level BPE), tied embeddings, SwiGLU, RoPE.
+
+## Training data (~76% legal)
+- `HFforLegal/case-law` (US court opinions) — ~36%
+- `PleIAs/SEC` (SEC filings) — ~40%
+- `HuggingFaceFW/fineweb-edu` (educational web) — ~24%
+
+Pipeline: deterministic cleaning (OCR gate, boilerplate/repetition/language
+filters) → MinHash near-dup + exact-dup removal → 13-gram decontamination
+against CaseHOLD/LexGLUE (so eval is uncontaminated) → 16K byte-level BPE →
+packed 1024-token windows.
+
+## Training
+- 1 epoch, 3,753 steps, global batch 524,288 tokens, 2x H100 (DDP, bf16,
+  torch.compile). AdamW (0.9/0.95, wd 0.1 on 2D params), grad-clip 1.0.
+- LR: warmup to 6e-4 over 200M tokens, cosine to 6e-5 annealed over 1 epoch.
+
+## Usage
+```python
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+tok = AutoTokenizer.from_pretrained("{repo}")
+model = AutoModelForCausalLM.from_pretrained("{repo}")
+ids = tok("The plaintiff shall bear the burden of", return_tensors="pt").input_ids
+print(tok.decode(model.generate(ids, max_new_tokens=40)[0], skip_special_tokens=True))
+```
+
+## Limitations
+Base model, English only, 125M params — expect fluent domain-styled text, not
+reliable facts or instruction-following. Not legal or financial advice.
+"""
+
+
+@app.function(image=push_image, volumes=VOLUMES, timeout=60 * 30,
+              secrets=[modal.Secret.from_name(config.HF_SECRET_NAME)])
+def push_to_hub(private: bool = True) -> dict:
+    import os
+
+    from huggingface_hub import HfApi, create_repo
+
+    token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_TOKEN")
+    assert token, (
+        f"no HF token found in Modal secret '{config.HF_SECRET_NAME}' "
+        "(expected key HF_TOKEN or HUGGINGFACE_TOKEN)")
+    repo_id = config.HF_REPO
+
+    # Write the model card next to the exported weights, then upload the folder.
+    with open(f"{config.BASE_CKPT_DIR}/README.md", "w", encoding="utf-8") as fh:
+        fh.write(_MODEL_CARD.replace("{repo}", repo_id))
+
+    create_repo(repo_id, token=token, private=private, exist_ok=True,
+                repo_type="model")
+    api = HfApi(token=token)
+    api.upload_folder(folder_path=config.BASE_CKPT_DIR, repo_id=repo_id,
+                      repo_type="model",
+                      commit_message="Upload legal-slm-125m-base (val_ppl 10.67)")
+    url = f"https://huggingface.co/{repo_id}"
+    print(f"pushed {'PRIVATE' if private else 'PUBLIC'} -> {url}")
+    return {"repo": repo_id, "url": url, "private": private}
+
+
+@app.local_entrypoint()
+def push(private: bool = True):
+    push_to_hub.remote(private)
