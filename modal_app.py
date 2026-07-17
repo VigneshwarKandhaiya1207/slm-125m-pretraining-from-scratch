@@ -856,9 +856,8 @@ def web():
     import os
 
     import torch
-    from fastapi import FastAPI
+    from fastapi import Body, FastAPI
     from fastapi.middleware.cors import CORSMiddleware
-    from pydantic import BaseModel
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     tok = AutoTokenizer.from_pretrained(config.BASE_CKPT_DIR)
@@ -872,38 +871,30 @@ def web():
     fapp.add_middleware(CORSMiddleware, allow_origins=["*"],
                         allow_methods=["*"], allow_headers=["*"])
 
-    class Req(BaseModel):
-        prompt: str
-        max_new_tokens: int = 80
-        min_new_tokens: int = 40
-        temperature: float = 0.7
-        top_p: float = 0.95
-        top_k: int = 50
-        repetition_penalty: float = 1.3
-
     @fapp.get("/")
     def health():
         return {"ok": True, "model": config.HF_REPO}
 
     @fapp.post("/generate")
-    def generate(req: Req):
-        prompt = (req.prompt or "").strip()
+    def generate(body: dict = Body(...)):
+        prompt = str(body.get("prompt") or "").strip()
         if not prompt:
             return {"error": "empty prompt"}
-        max_new = min(max(int(req.max_new_tokens), 1), 256)
-        min_new = min(max(int(req.min_new_tokens), 0), max_new)
-        do_sample = req.temperature and req.temperature > 0.01
+        max_new = min(max(int(body.get("max_new_tokens", 80)), 1), 256)
+        min_new = min(max(int(body.get("min_new_tokens", 40)), 0), max_new)
+        temperature = float(body.get("temperature", 0.7))
+        do_sample = temperature > 0.01
         ids = tok(prompt, return_tensors="pt").input_ids
         with torch.no_grad():
             out = model.generate(
                 ids,
                 max_new_tokens=max_new,
                 min_new_tokens=min_new,
-                do_sample=bool(do_sample),
-                temperature=max(float(req.temperature), 0.01),
-                top_p=float(req.top_p),
-                top_k=int(req.top_k),
-                repetition_penalty=float(req.repetition_penalty),
+                do_sample=do_sample,
+                temperature=max(temperature, 0.01),
+                top_p=float(body.get("top_p", 0.95)),
+                top_k=int(body.get("top_k", 50)),
+                repetition_penalty=float(body.get("repetition_penalty", 1.3)),
                 pad_token_id=pad_id,
             )
         full = tok.decode(out[0], skip_special_tokens=True)
